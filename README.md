@@ -17,3 +17,5 @@ It asks you three basic questions, what anime have you watched, what do you want
 - Question 3: How many episodes? Self-explanatory. 
 - It uses genre similarity (TF-IDF and cosine similarity)
 
+## Future improvements 
+- Sequel filter only matches titles that start with the watched show's name (e.g. Code Geass spin-offs can slip through). Plan: filter by franchise name before the colon.
