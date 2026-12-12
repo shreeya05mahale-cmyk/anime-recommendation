@@ -2,6 +2,11 @@
 import pandas as pd
 from sklearn.metrics.pairwise import cosine_similarity
 
+W_GENRE = 0.5
+W_SYN = 1.5
+W_RATING = 1.0
+MIN_VOTES = 1000
+
 # Step 1: Explore the dataset
 # Load the dataset and print the first five rows
 dataset = pd.read_csv('data/Anime_data.csv')
@@ -27,6 +32,7 @@ dataset = pd.read_csv('data/Anime_data.csv')
 dataset = dataset.dropna(subset=['Genre']).reset_index(drop=True)
 dataset['ScoredBy'] = dataset['ScoredBy'].fillna(0)
 dataset['Rating'] = dataset['Rating'].fillna(0)
+dataset['Synopsis'] = dataset['Synopsis'].fillna('')
 # # print(dataset.shape)
 # #
 # # print(dataset['Episodes'].dtype)
@@ -42,34 +48,40 @@ dataset['Genre'] = dataset['Genre'].apply(ast.literal_eval)
 
 # Step 3: TF-IDF matrix
 from sklearn.feature_extraction.text import TfidfVectorizer
-tfidf = TfidfVectorizer(
+genre_tfidf = TfidfVectorizer(
     tokenizer=lambda x: x, #We already have separated the genres so each token is the word x itself
     preprocessor=lambda x: x, #No data cleaning is required
     token_pattern=None #We have already chosen our tokenizer so the class doesn't use its default method
 )
-matrix = tfidf.fit_transform(dataset['Genre'])
-print(matrix.shape)
+genre_matrix = genre_tfidf.fit_transform(dataset['Genre'])
+
+syn_tfidf = TfidfVectorizer(
+    stop_words='english',
+    max_df=0.5,
+    min_df=2
+)
+syn_matrix = syn_tfidf.fit_transform(dataset['Synopsis'])
 
 def recommend(title, n = 5):
     idx = dataset.index[dataset['Title'] == title][0]
-    scores = cosine_similarity(matrix[idx], matrix).flatten()
-    scores[(dataset['ScoredBy'] < 1000).values] = -1
-    print(scores.shape)
+    genre_scores = cosine_similarity(genre_matrix[idx], genre_matrix).flatten()
+    syn_scores = cosine_similarity(syn_matrix[idx], syn_matrix).flatten()
+    rating_scaled = dataset['Rating'].values / 10
+
+    final = W_GENRE * genre_scores + W_SYN * syn_scores + W_RATING * rating_scaled
+    final[(dataset['ScoredBy'] < MIN_VOTES).values] = -1
 
     base = title.lower()
     # top = [i for i in scores.argsort()[::-1]
     #        if i != idx and base not in dataset['Title'].iloc[i].lower()][:n]
     # print(dataset['Title'].iloc[top])
 
-    rating_scaled = dataset['Rating'].values / 10
-    final = scores + 1.0 * rating_scaled
-
     print()
     top = [i for i in final.argsort()[::-1]
            if i != idx and not dataset['Title'].iloc[i].lower().startswith(base)][:n]
-    print(dataset['Title'].iloc[top])
+    return dataset['Title'].iloc[top].tolist()
 
-recommend('Junjou Romantica')
+print(recommend('Fullmetal Alchemist: Brotherhood'))
 
 # # print((dataset[dataset['Title'] == 'Shingeki no Kyojin']).Title)
 
