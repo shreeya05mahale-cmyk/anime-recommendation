@@ -4,7 +4,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 import re
 
 W_GENRE = 0.7
-W_SYN = 1.5
+W_SYN = 2.0
 W_RATING = 1.0
 MIN_VOTES = 1000
 ALLOWED_TYPES = ['TV', 'Movie', 'OVA', 'ONA']
@@ -83,7 +83,12 @@ def find_matches(query):
     return matches.tolist()
 
 def base_name(title):
-    return re.split(r'[:\-!]', title)[0].strip().lower()
+        name = re.split(r'[:\-!]', title)[0].lower()
+        name = re.sub(r'\b(\d+(st|nd|rd|th)|second|third|final|new)?\s*season\b.*', '', name)
+        name = re.sub(r'\b(season|part|cour)\s*\d+\b.*', '', name)
+        name = re.sub(r'\s+\d+$', '', name)  # trailing number like "Hero Academia 2"
+        name = name.strip()
+        return name if len(name) >= 4 else title.lower()
 
 def recommend(matches, n = 5):
     genre_scores = cosine_similarity(genre_matrix[matches], genre_matrix).mean(axis=0)
@@ -95,7 +100,7 @@ def recommend(matches, n = 5):
     final[~dataset['Type'].isin(ALLOWED_TYPES).values] = -1
     final[matches] = -1
 
-    bases = {dataset['Title'].iloc[m].lower() for m in matches}
+    bases = {base_name(dataset['Title'].iloc[m]) for m in matches}
     # top = [i for i in scores.argsort()[::-1]
     #        if i != idx and base not in dataset['Title'].iloc[i].lower()][:n]
     # print(dataset['Title'].iloc[top])
@@ -113,7 +118,9 @@ def recommend(matches, n = 5):
             break
     return dataset['Title'].iloc[top].tolist()
 
-print(recommend(find_matches('code geass: hangyaku no lelouch')))
+
+
+print(recommend(find_matches('shingeki no kyojin')))
 
 # # print((dataset[dataset['Title'] == 'Shingeki no Kyojin']).Title)
 
