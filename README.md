@@ -19,3 +19,4 @@ It asks you three basic questions, what anime have you watched, what do you want
 
 ## Future improvements 
 - Sequel filter only matches titles that start with the watched show's name (e.g. Code Geass spin-offs can slip through). Plan: filter by franchise name before the colon.
+- Input given by the user should match the rows in the CSV regardless of the case as long as it is present and consider all rows with the matching text.

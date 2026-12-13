@@ -101,8 +101,16 @@ def recommend(matches, n = 5):
     # print(dataset['Title'].iloc[top])
 
     print()
-    top = [i for i in final.argsort()[::-1]
-           if not dataset['Title'].iloc[i].lower().startswith(tuple(bases))][:n]
+    top, seen = [], set()
+    for i in final.argsort()[::-1]:
+        title = dataset['Title'].iloc[i]
+        key = base_name(title)
+        if key in seen or title.lower().startswith(tuple(bases)):
+            continue
+        seen.add(key)
+        top.append(i)
+        if len(top) == n:
+            break
     return dataset['Title'].iloc[top].tolist()
 
 print(recommend(find_matches('code geass: hangyaku no lelouch')))
