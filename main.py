@@ -1,11 +1,13 @@
 # Anime recommendation
 import pandas as pd
 from sklearn.metrics.pairwise import cosine_similarity
+import re
 
-W_GENRE = 0.5
+W_GENRE = 0.7
 W_SYN = 1.5
 W_RATING = 1.0
 MIN_VOTES = 1000
+ALLOWED_TYPES = ['TV', 'Movie', 'OVA', 'ONA']
 
 # Step 1: Explore the dataset
 # Load the dataset and print the first five rows
@@ -46,6 +48,19 @@ dataset['Genre'] = dataset['Genre'].apply(ast.literal_eval)
 # print(dataset['Genre'].dtype)
 # print(dataset['Genre'].explode().value_counts())
 
+moods = {
+    "laugh": ["Comedy", "Parody", "Slice of Life"],
+    "thrill": ["Action", "Adventure", "Super Power", "Martial Arts"],
+    "dreamy": ["Fantasy", "Magic", "Supernatural","Isekai"],
+    "exciting": ["Action", "Adventure", "Super Power", "Martial Arts"],
+    "romantic": ["Romance", "Shoujo", "Josei", "Shounen Ai"],
+    "heartwarming": ["Slice of Life", "Kids", "Comedy", "Drama"],
+    "cry": ["Drama", "Romance", "Tragedy"],
+    "mysterious": ["Mystery", "Psychological", "Thriller", "Police"]
+
+
+}
+
 # Step 3: TF-IDF matrix
 from sklearn.feature_extraction.text import TfidfVectorizer
 genre_tfidf = TfidfVectorizer(
@@ -62,26 +77,35 @@ syn_tfidf = TfidfVectorizer(
 )
 syn_matrix = syn_tfidf.fit_transform(dataset['Synopsis'])
 
-def recommend(title, n = 5):
-    idx = dataset.index[dataset['Title'] == title][0]
-    genre_scores = cosine_similarity(genre_matrix[idx], genre_matrix).flatten()
-    syn_scores = cosine_similarity(syn_matrix[idx], syn_matrix).flatten()
+def find_matches(query):
+    query = query.strip()
+    matches = dataset.index[dataset['Title'].str.contains(query, case=False, regex=False)]
+    return matches.tolist()
+
+def base_name(title):
+    return re.split(r'[:\-!]', title)[0].strip().lower()
+
+def recommend(matches, n = 5):
+    genre_scores = cosine_similarity(genre_matrix[matches], genre_matrix).mean(axis=0)
+    syn_scores = cosine_similarity(syn_matrix[matches], syn_matrix).mean(axis=0)
     rating_scaled = dataset['Rating'].values / 10
 
     final = W_GENRE * genre_scores + W_SYN * syn_scores + W_RATING * rating_scaled
     final[(dataset['ScoredBy'] < MIN_VOTES).values] = -1
+    final[~dataset['Type'].isin(ALLOWED_TYPES).values] = -1
+    final[matches] = -1
 
-    base = title.lower()
+    bases = {dataset['Title'].iloc[m].lower() for m in matches}
     # top = [i for i in scores.argsort()[::-1]
     #        if i != idx and base not in dataset['Title'].iloc[i].lower()][:n]
     # print(dataset['Title'].iloc[top])
 
     print()
     top = [i for i in final.argsort()[::-1]
-           if i != idx and not dataset['Title'].iloc[i].lower().startswith(base)][:n]
+           if not dataset['Title'].iloc[i].lower().startswith(tuple(bases))][:n]
     return dataset['Title'].iloc[top].tolist()
 
-print(recommend('Fullmetal Alchemist: Brotherhood'))
+print(recommend(find_matches('code geass: hangyaku no lelouch')))
 
 # # print((dataset[dataset['Title'] == 'Shingeki no Kyojin']).Title)
 
