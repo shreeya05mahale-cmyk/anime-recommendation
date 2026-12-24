@@ -1,135 +1,138 @@
-# Anime recommendation
-import pandas as pd
-from sklearn.metrics.pairwise import cosine_similarity
+"""Anime recommender: name a show you liked, get shows with a similar story."""
+import ast
 import re
+from pathlib import Path
 
-W_GENRE = 0.7
-W_SYN = 2.0
+import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+
+# ---------- Settings ----------
+DATA_PATH = Path(__file__).parent / 'data' / 'Anime_data.csv'
+
+W_SYN = 2.0      # story similarity, the main signal
 W_RATING = 1.0
+W_GENRE = 0.3
+W_STUDIO = 0.3
+
 MIN_VOTES = 1000
 ALLOWED_TYPES = ['TV', 'Movie', 'OVA', 'ONA']
-
-# Step 1: Explore the dataset
-# Load the dataset and print the first five rows
-dataset = pd.read_csv('data/Anime_data.csv')
-# print(dataset.head())
-# print()
-#
-# Explore the dataset
-# print(dataset.columns.tolist())
-# print()
-#
-# print(dataset.shape)
-# print()
-#
-# print(dataset.isna().sum())
-# print()
-#
-# print(dataset.dtypes)
-# #
-# # print(dataset[dataset['Genre'].isna()].Title)
-#
-# Step 2: Data cleaning
-# Drop rows with empty genres
-dataset = dataset.dropna(subset=['Genre']).reset_index(drop=True)
-dataset['ScoredBy'] = dataset['ScoredBy'].fillna(0)
-dataset['Rating'] = dataset['Rating'].fillna(0)
-dataset['Synopsis'] = dataset['Synopsis'].fillna('')
-# # print(dataset.shape)
-# #
-# # print(dataset['Episodes'].dtype)
-# # print(dataset['Genre'].dtype)
-# #
-# # print(dataset['Genre'].iloc[0])
-#
-
-import ast
-dataset['Genre'] = dataset['Genre'].apply(ast.literal_eval)
-# print(dataset['Genre'].dtype)
-# print(dataset['Genre'].explode().value_counts())
-
-moods = {
-    "laugh": ["Comedy", "Parody", "Slice of Life"],
-    "thrill": ["Action", "Adventure", "Super Power", "Martial Arts"],
-    "dreamy": ["Fantasy", "Magic", "Supernatural","Isekai"],
-    "exciting": ["Action", "Adventure", "Super Power", "Martial Arts"],
-    "romantic": ["Romance", "Shoujo", "Josei", "Shounen Ai"],
-    "heartwarming": ["Slice of Life", "Kids", "Comedy", "Drama"],
-    "cry": ["Drama", "Romance", "Tragedy"],
-    "mysterious": ["Mystery", "Psychological", "Thriller", "Police"]
+BLOCKED_GENRES = {'Hentai'}
 
 
-}
+# ---------- Load and clean ----------
+def to_list(value):
+    """Turn "['Action', 'Drama']" or "Action, Drama" into a real list."""
+    if pd.isna(value):
+        return []
+    try:
+        parsed = ast.literal_eval(value)
+        return parsed if isinstance(parsed, list) else [str(parsed)]
+    except (ValueError, SyntaxError):
+        return [part.strip() for part in value.split(',')]
 
-# Step 3: TF-IDF matrix
-from sklearn.feature_extraction.text import TfidfVectorizer
-genre_tfidf = TfidfVectorizer(
-    tokenizer=lambda x: x, #We already have separated the genres so each token is the word x itself
-    preprocessor=lambda x: x, #No data cleaning is required
-    token_pattern=None #We have already chosen our tokenizer so the class doesn't use its default method
-)
-genre_matrix = genre_tfidf.fit_transform(dataset['Genre'])
 
-syn_tfidf = TfidfVectorizer(
-    stop_words='english',
-    max_df=0.5,
-    min_df=2
-)
-syn_matrix = syn_tfidf.fit_transform(dataset['Synopsis'])
+def load_data():
+    data = pd.read_csv(DATA_PATH)
+    data = data.dropna(subset=['Title', 'Genre'])
+    data['Synopsis'] = data['Synopsis'].fillna('')
+    data['Rating'] = data['Rating'].fillna(0)
+    data['ScoredBy'] = data['ScoredBy'].fillna(0)
+    data['Genre'] = data['Genre'].apply(to_list)
+    data['Studio'] = data['Studio'].apply(to_list)
 
+    allowed = data['Genre'].apply(lambda genres: not BLOCKED_GENRES & set(genres))
+    return data[allowed].reset_index(drop=True)
+
+
+dataset = load_data()
+
+# ---------- Turn text into numbers ----------
+# Genres are already lists, so the analyzer just passes them through
+genre_matrix = TfidfVectorizer(analyzer=lambda genres: genres).fit_transform(dataset['Genre'])
+syn_matrix = TfidfVectorizer(stop_words='english', max_df=0.5, min_df=2).fit_transform(dataset['Synopsis'])
+
+
+# ---------- Titles ----------
 def find_matches(query):
-    query = query.strip()
-    matches = dataset.index[dataset['Title'].str.contains(query, case=False, regex=False)]
-    return matches.tolist()
+    """Exact title if there is one, otherwise every title containing the query."""
+    query = query.strip().lower()
+    if not query:
+        return []
+    titles = dataset['Title'].str.lower()
+    exact = dataset.index[titles == query].tolist()
+    return exact or dataset.index[titles.str.contains(query, regex=False)].tolist()
+
 
 def base_name(title):
-        name = re.split(r'[:\-!]', title)[0].lower()
-        name = re.sub(r'\b(\d+(st|nd|rd|th)|second|third|final|new)?\s*season\b.*', '', name)
-        name = re.sub(r'\b(season|part|cour)\s*\d+\b.*', '', name)
-        name = re.sub(r'\s+\d+$', '', name)  # trailing number like "Hero Academia 2"
-        name = name.strip()
-        return name if len(name) >= 4 else title.lower()
+    """Strip season numbers and subtitles: 'Mob Psycho 100 II' -> 'mob psycho'."""
+    name = re.split(r':\s| - ', title.lower())[0]
+    name = re.sub(r'\s*\(.*?\)', '', name)                                        # (2011), (TV)
+    name = re.sub(r'\s(\d+(st|nd|rd|th)|second|third|final|new)\s+season\b.*', '', name)
+    name = re.sub(r'\s(season|part|cour|movie)\b.*', '', name)
+    name = re.sub(r'\s(ii|iii|iv|v)$', '', name)
+    name = re.sub(r'\s\d+$', '', name)
+    name = re.sub(r'[^\w]+$', '', name)                                           # K-On!! -> k-on
+    return name or title.lower()
 
-def recommend(matches, n = 5):
-    genre_scores = cosine_similarity(genre_matrix[matches], genre_matrix).mean(axis=0)
-    syn_scores = cosine_similarity(syn_matrix[matches], syn_matrix).mean(axis=0)
-    rating_scaled = dataset['Rating'].values / 10
 
-    final = W_GENRE * genre_scores + W_SYN * syn_scores + W_RATING * rating_scaled
-    final[(dataset['ScoredBy'] < MIN_VOTES).values] = -1
-    final[~dataset['Type'].isin(ALLOWED_TYPES).values] = -1
-    final[matches] = -1
+def same_franchise(a, b):
+    """Compare two base names. One-word names must match exactly,
+    so 'monster' doesn't block 'monster musume'."""
+    short, long = sorted((a, b), key=len)
+    return short == long or (' ' in short and long.startswith(short + ' '))
 
-    bases = {base_name(dataset['Title'].iloc[m]) for m in matches}
-    # top = [i for i in scores.argsort()[::-1]
-    #        if i != idx and base not in dataset['Title'].iloc[i].lower()][:n]
-    # print(dataset['Title'].iloc[top])
 
-    print()
-    top, seen = [], set()
-    for i in final.argsort()[::-1]:
-        title = dataset['Title'].iloc[i]
-        key = base_name(title)
-        if key in seen or title.lower().startswith(tuple(bases)):
+# ---------- Recommend ----------
+def recommend(index, n=5):
+    """Return the n best rows for the show at this row number."""
+    liked_studios = set(dataset['Studio'].iloc[index])
+    same_studio = dataset['Studio'].apply(lambda s: bool(liked_studios & set(s)))
+
+    scores = (
+        W_SYN * cosine_similarity(syn_matrix[index], syn_matrix).ravel()
+        + W_GENRE * cosine_similarity(genre_matrix[index], genre_matrix).ravel()
+        + W_RATING * dataset['Rating'] / 10
+        + W_STUDIO * same_studio
+    )
+    eligible = (dataset['ScoredBy'] >= MIN_VOTES) & dataset['Type'].isin(ALLOWED_TYPES)
+
+    picked, seen = [], [base_name(dataset['Title'].iloc[index])]
+    for i in scores[eligible].sort_values(ascending=False).index:
+        name = base_name(dataset['Title'].iloc[i])
+        if any(same_franchise(name, other) for other in seen):
             continue
-        seen.add(key)
-        top.append(i)
-        if len(top) == n:
+        seen.append(name)
+        picked.append(i)
+        if len(picked) == n:
             break
-    return dataset['Title'].iloc[top].tolist()
+    return dataset.loc[picked, ['Title', 'Genre', 'Rating']]
 
 
+# ---------- Ask the user ----------
+def choose_show():
+    while True:
+        matches = find_matches(input('\nWhat anime did you like? '))
+        if not matches:
+            print("Couldn't find that one. Try the Japanese title or a shorter search.")
+            continue
+        if len(matches) == 1:
+            return matches[0]
 
-print(recommend(find_matches('shingeki no kyojin')))
+        options = matches[:10]
+        for number, i in enumerate(options, start=1):
+            print(f"{number}. {dataset['Title'].iloc[i]}")
+        choice = input('Which one? (number, or Enter to search again) ').strip()
+        if choice in [str(k) for k in range(1, len(options) + 1)]:
+            return options[int(choice) - 1]
 
-# # print((dataset[dataset['Title'] == 'Shingeki no Kyojin']).Title)
 
-# print(dataset['Rating'].isna().sum())
-# print(dataset[dataset['Rating'].isna()].Title)
-# print(dataset['ScoredBy'].isna().sum())
-# print(dataset[dataset['ScoredBy'].isna()].Title)
-# print(dataset['Members'].isna().sum())
-# print(dataset[dataset['Members'].isna()].Title)
-#
-# print(dataset['ScoredBy'].describe())
-# print(dataset.shape)
+def main():
+    index = choose_show()
+    print(f"\nBecause you liked {dataset['Title'].iloc[index]}:")
+    for _, show in recommend(index).iterrows():
+        print(f"- {show['Title']} ({show['Rating']}/10, {', '.join(show['Genre'])})")
+
+
+if __name__ == '__main__':
+    main()
