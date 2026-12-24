@@ -2,7 +2,7 @@
 Find out what anime you should watch next! 🩷
 
 ## What the project does
-It asks you three basic questions, what anime have you watched, what do you want to feel and how many episodes long. Based on your answers, the system gives you the closest match.
+Tell it an anime you liked, and it recommends five shows with a similar story.
 
 ## Dataset
 - Anime Database for Recommendation system by vishal mane. 
@@ -12,10 +12,9 @@ It asks you three basic questions, what anime have you watched, what do you want
 - Genres included are Comedy, Action, Fantasy, Adventure, Drama, Sci-Fi, Kids, Music, Shounen, Romance, Slice of Life, School, Supernatural, Hentai, Magic, Historical, Mecha, Seinen, Ecchi, Sports, Shoujo, Mystery, Parody, Super Power, Military, Space, Demons, Horror, Dementia, Martial Arts, Harem, Game, Psychological, Police, Thriller, Samurai, Vampire, Cars, Shounen Ai, Josei, Shoujo Ai, Yaoi, Yuri          
 
 ## How it works
-- Question 1: What anime have you watched? This helps the model find shows similar to this.
-- Question 2: What do you want to feel? This helps the model find shows that have genre for the mood you want.
-- Question 3: How many episodes? Self-explanatory. 
-- It uses genre similarity (TF-IDF and cosine similarity)
+- Compares synopses to find similar stories (the main signal)
+- Gives smaller boosts for shared genres, the same studio and a high rating
+- Skips shows with fewer than 1,000 votes, and tries to skip sequels of the show you entered
 
 ## Future improvements 
 - Sequel filter only matches titles that start with the watched show's name (e.g. Code Geass spin-offs can slip through). Plan: filter by franchise name before the colon.
