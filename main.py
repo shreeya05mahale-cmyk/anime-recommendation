@@ -202,7 +202,7 @@ def base_name(title):
     name = re.split(r':\s| - ', title.lower())[0]
     name = re.sub(r'\s*\(.*?\)', '', name)                                        # (2011), (TV)
     name = re.sub(r'\s(\d+(st|nd|rd|th)|second|third|final|new)\s+season\b.*', '', name)
-    name = re.sub(r'\s(season|part|cour|movie)\b.*', '', name)
+    name = re.sub(r'\s(season|part|cour|movie|recap|zoku)\b.*', '', name)
     name = re.sub(r'\s(ii|iii|iv|v)$', '', name)
     name = re.sub(r'\s\d+$', '', name)
     name = re.sub(r'[^\w]+$', '', name)                                           # K-On!! -> k-on
